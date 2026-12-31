@@ -13,5 +13,9 @@
                    :main-opts ["-m" "chain-producer"]}
   :chain-check {:extra-paths ["examples"]
                 :main-opts ["-m" "chain-check"]}
+  :rf-producer {:extra-paths ["examples"]
+                :main-opts ["-m" "rf-producer"]}
+  :rf-consumer {:extra-paths ["examples"]
+                :main-opts ["-m" "rf-consumer"]}
   :hello {:extra-paths ["demos"]
           :main-opts ["-m" "hello"]}}}

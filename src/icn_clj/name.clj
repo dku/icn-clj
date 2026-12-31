@@ -12,16 +12,34 @@
   (tlv/utf8 s))
 
 (defn encode
-  "Encode a Name TLV from a sequence of components (byte arrays or strings)."
+  "Encode a Name TLV from a sequence of components. Components are byte
+  arrays or strings (encoded as generic NameComponents, type 8), or
+  {:type t :value v} maps for typed components such as the
+  ReflexiveNameComponent (type 59)."
   ^bytes [components]
   (tlv/tlv NAME-TYPE
            (apply tlv/cat-bytes
-                  (map #(tlv/tlv COMP-TYPE %) components))))
+                  (map (fn [c]
+                         (if (map? c)
+                           (tlv/tlv (:type c) (:value c))
+                           (tlv/tlv COMP-TYPE
+                                    (if (bytes? c) c (tlv/utf8 (str c))))))
+                       components))))
 
 (defn parse
-  "Parse a Name TLV value into a vector of component byte arrays."
+  "Parse a Name TLV value into a vector of component byte arrays (type
+  information is dropped; see parse-typed)."
   [^bytes value]
   (mapv :value (tlv/walk value)))
+
+(defn parse-typed
+  "Parse a Name TLV value, keeping component types: generic NameComponents
+  (type 8) become plain byte arrays; any other type becomes a
+  {:type t :value v} map."
+  [^bytes value]
+  (mapv (fn [{:keys [type value]}]
+          (if (= type COMP-TYPE) value {:type type :value value}))
+        (tlv/walk value)))
 
 (defn from-uri
   "Parse /a/b/c into components."
