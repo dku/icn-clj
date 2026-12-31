@@ -1,0 +1,54 @@
+$ clojure -J-Djava.net.preferIPv4Stack=true -M
+Clojure 1.12.4
+user=> (require '[icn-clj.packet :as pkt] '[icn-clj.name :as name] '[icn-clj.tlv :as tlv])
+nil
+user=> (def interest (pkt/encode-interest {:name (name/from-uri "/hello/REPL") :can-be-prefix? true}))
+#'user/interest
+user=> (tlv/bytes->hex interest)
+"051b070d080568656c6c6f08045245504c21000a04dbedbee50c020fa0"
+user=> (pkt/parse-interest interest)
+{:name [#object["[B" 0x5782d777 "[B@5782d777"] #object["[B" 0x4f824872 "[B@4f824872"]],
+ :can-be-prefix? true, :nonce #object["[B" 0xb016b4e "[B@b016b4e"], :lifetime 4000}
+
+;; start a producer in a background thread; the handler lives in an atom
+user=> (require '[icn-clj.face.udp :as udp] '[icn-clj.producer :as producer]
+               '[icn-clj.security :as sec] '[icn-clj.consumer :as consumer])
+nil
+user=> (def key-state (sec/generate-key))
+       (def handler (atom nil))
+       (def psock (udp/open 17378))
+       (def server (future (producer/serve-with-handler! psock handler)))
+#'user/key-state
+#'user/handler
+#'user/psock
+#'user/server
+user=> (reset! handler
+       (fn [{:keys [name]}]
+         (when (name/prefix-of? (name/from-uri "/hello") name)
+           (let [kn (sec/key-name ["hello"] (:pub-bytes key-state))]
+             (pkt/build-data {:name name
+                              :content (str "Hello, " (name/component-at name 1) "!")
+                              :signer (sec/signer key-state kn)})))))
+#object[user$eval503$fn__505 0x1cec219f "user$eval503$fn__505@1cec219f"]
+
+;; consume it
+user=> (tlv/utf8-str (:content (:parsed (consumer/fetch!
+       {:socket (udp/open 0) :host "127.0.0.1" :port 17378
+        :interest (pkt/encode-interest {:name (name/from-uri "/hello/REPL")})
+        :retx 1 :timeout-ms 500}))))
+"Hello, REPL!"
+
+;; change the running service: one reset!, no restart
+user=> (reset! handler (fn [{:keys [name]}]
+       (when (name/prefix-of? (name/from-uri "/hello") name)
+         (let [kn (sec/key-name ["hello"] (:pub-bytes key-state))]
+           (pkt/build-data {:name name
+                            :content "redefined live, no restart"
+                            :signer (sec/signer key-state kn)})))))
+#object[user$eval511$fn__513 0x61c42416 "user$eval511$fn__513@61c42416"]
+user=> (tlv/utf8-str (:content (:parsed (consumer/fetch!
+       {:socket (udp/open 0) :host "127.0.0.1" :port 17378
+        :interest (pkt/encode-interest {:name (name/from-uri "/hello/REPL")})
+        :retx 1 :timeout-ms 500}))))
+"redefined live, no restart"
+user=>

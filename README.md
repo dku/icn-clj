@@ -5,7 +5,7 @@
 icn-clj is an NDN implementation as a Clojure platform: the wire format
 (NDN Packet Format Spec v0.3), names, packets, Ed25519 signatures,
 certificates and trust policies, UDP/Unix/TCP faces, producers, consumers,
-and segmented objects — as plain functions on plain data, so applications
+and segmented objects: as plain functions on plain data, so applications
 are written, tested, and debugged the way Clojure applications are: at the
 REPL.
 
@@ -24,10 +24,17 @@ NDNLP-speaking forwarder) by pointing a face at it. Zero dependencies beyond
 Clojure itself.
 
 **Interactivity is the point.** A producer's serving loop runs in a
-background thread and reads its handler from an atom on every request — so
+background thread and reads its handler from an atom on every request, so
 `(reset! handler ...)` changes a live service without restarting it. Every
-layer (TLV, names, packets, certificates) round-trips through the REPL: see
-[docs/REPL.md](docs/REPL.md) for a tour.
+layer (TLV, names, packets, certificates) round-trips through the REPL.
+
+![REPL session](docs/repl-session.png)
+
+The session above (raw transcript in [docs/repl-session.txt](docs/repl-session.txt))
+encodes an Interest, starts a signed producer in a background thread, fetches
+`"Hello, REPL!"`, redefines the handler while it serves, and fetches
+`"redefined live, no restart"`; see [docs/REPL.md](docs/REPL.md) for a
+line-by-line tour.
 
 ## Features
 
@@ -136,11 +143,11 @@ lands in `:last-error`.
 
 ## Demos
 
-- `demos/hello.clj` — the smallest producer + consumer pair (`clojure -M:hello`).
-- `examples/segmented-producer.clj` / `segmented-check.clj` — a 720-byte
+- `demos/hello.clj`: the smallest producer + consumer pair (`clojure -M:hello`).
+- `examples/segmented-producer.clj` / `segmented-check.clj`: a 720-byte
   object in 12 segments fetched through a real forwarder.
-- `examples/stream-check.clj` — fetch over Unix and TCP faces.
-- `examples/chain-producer.clj` / `chain-check.clj` — a root→site→leaf
+- `examples/stream-check.clj`: fetch over Unix and TCP faces.
+- `examples/chain-producer.clj` / `chain-check.clj`: a root→site→leaf
   certificate chain validated against a pinned anchor (verified end to end:
   app Data through the real forwarder, 3-certificate chain in ~88 ms).
 
@@ -160,7 +167,7 @@ Validated against NDNd v1.5.3 and NDNts in a browser.
 - Stream faces: one LpPacket TLV per packet, no extra length framing; bare
   (non-LP) packets are accepted inbound.
 - NDNd v1.5.3 drops Data whose MetaInfo contains ValidityPeriod
-  ("unrecognized critical TLV 253") — certificates must bypass it (fetch
+ ("unrecognized critical TLV 253"): certificates must bypass it (fetch
   from the producer directly) until TLV 253 support lands.
 - NDNd's management thread quits the whole forwarder when a WebSocket face
   closes; keep browser tabs open while testing over WS.
@@ -177,4 +184,4 @@ Validated against NDNd v1.5.3 and NDNts in a browser.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT; see [LICENSE](LICENSE).
