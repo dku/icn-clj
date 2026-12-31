@@ -30,11 +30,11 @@
                                    (re-matches #"[0-9]+" (name/component-at path 1)))
                           (Long/parseLong (name/component-at path 1)))]
           (cond
-            ;; discovery Interest: /spike/seg or /spike/seg/<version>
-            (<= n 1)
-            (pkt/build-data {:name (name/append seg-prefix version "0")
-                             :meta {:final-block-id final :freshness 60000}
-                             :content (segs 0)
+            ;; version pointer: /spike/seg/latest -> version string
+            (and (= n 1) (= "latest" (name/component-at path 0)))
+            (pkt/build-data {:name (name/append seg-prefix "latest")
+                             :meta {:freshness 60000}
+                             :content version
                              :signer signer})
 
             seg-index
@@ -75,7 +75,7 @@
         handler (segment-handler content key-state)
         psock (udp/open 0)
         pport (udp/port psock)
-        server (serve! psock handler 7)   ; 1 discovery + 6 segments
+        server (serve! psock handler 8)   ; pointer + seg0 + segs 1..6
         csock (udp/open 0)]
     (try
       (let [result (seg/segmented-fetch! {:socket csock
@@ -103,7 +103,7 @@
         handler (segment-handler content key-state)
         psock (udp/open 0)
         pport (udp/port psock)
-        server (serve! psock handler 1)   ; discovery only, segment 0
+        server (serve! psock handler 2)   ; pointer + segment 0
         csock (udp/open 0)]
     (try
       (let [result (seg/segmented-fetch! {:socket csock
@@ -141,10 +141,10 @@
                                                (re-matches #"[0-9]+" (name/component-at path 1)))
                                       (Long/parseLong (name/component-at path 1)))]
                       (cond
-                        (<= n 1)
-                        (pkt/build-data {:name (name/append seg-prefix version "0")
-                                         :meta {:final-block-id final :freshness 60000}
-                                         :content (segs 0)
+                        (and (= n 1) (= "latest" (name/component-at path 0)))
+                        (pkt/build-data {:name (name/append seg-prefix "latest")
+                                         :meta {:freshness 60000}
+                                         :content version
                                          :signer signer})
                         (= seg-index 2) tampered
                         seg-index
@@ -155,7 +155,7 @@
                         :else nil))))
         psock (udp/open 0)
         pport (udp/port psock)
-        server (serve! psock handler 3)   ; discovery + seg1 + seg2 (retx 0)
+        server (serve! psock handler 4)   ; pointer + seg0 + seg1 + seg2 (retx 0)
         csock (udp/open 0)]
     (try
       (is (thrown-with-msg? Exception #"timed out"

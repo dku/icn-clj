@@ -1,6 +1,8 @@
 (ns icn-clj.segmented
-  "Segmented object fetch: discover the version with a CanBePrefix Interest,
-  then fetch all segments (FinalBlockId) and reassemble the content.
+  "Segmented object fetch: resolve the version via a /latest version pointer
+  (exact Interest, so the forwarder's content store can never answer with
+  unrelated descendants like certificates), then fetch all segments
+  (FinalBlockId from segment 0) and reassemble the content.
 
   Transport: UDP by default (:socket :host :port). For stream faces, pass
   :face (discovery connection) and :face-maker (fn [] new-face) so each
@@ -21,22 +23,32 @@
         (Long/parseLong s)))))
 
 (defn discover!
-  "CanBePrefix Interest for `name`. Returns {:data parsed, :prefix components
-  (name without the segment component), :segment n, :final-block-id n}."
-  [{:keys [name must-be-fresh? retx timeout-ms verifier] :as opts}]
-  (let [interest (pkt/encode-interest {:name name
-                                       :can-be-prefix? true
-                                       :must-be-fresh? (boolean must-be-fresh?)})
+  "Exact Interest for <name>/latest (version pointer Data whose content is
+  the version string), then segment 0 for the FinalBlockId. Returns
+  {:version string, :prefix components (name + version), :segment-0 parsed,
+  :final-block-id n}. Never uses CanBePrefix, so cached descendants (KEY
+  certificates, stale versions) cannot shadow the discovery."
+  [{:keys [name retx timeout-ms verifier] :as opts}]
+  (let [pointer-interest (pkt/encode-interest
+                          {:name (name/append name "latest")})
         {:keys [parsed]} (consumer/fetch! (assoc opts
-                                                 :interest interest
+                                                 :interest pointer-interest
                                                  :retx retx
                                                  :timeout-ms timeout-ms
                                                  :verifier verifier))
-        components (:name parsed)]
-    {:data parsed
-     :prefix (vec (pop components))
-     :segment (or (segment-number components) 0)
-     :final-block-id (or (:final-block-id (:meta parsed)) 0)}))
+        version (tlv/utf8-str (:content parsed))
+        prefix (name/append name version)
+        seg0 (consumer/fetch! (assoc opts
+                                     :interest (pkt/encode-interest
+                                                {:name (name/append prefix "0")})
+                                     :retx retx
+                                     :timeout-ms timeout-ms
+                                     :verifier verifier))
+        parsed0 (:parsed seg0)]
+    {:version version
+     :prefix prefix
+     :segment-0 parsed0
+     :final-block-id (or (:final-block-id (:meta parsed0)) 0)}))
 
 (defn- fetch-segment!
   "Fetch one segment by exact name over its own connection/socket."
@@ -67,14 +79,14 @@
 
   Returns {:prefix components, :version string-or-nil, :final-block-id n,
            :segments n, :content bytes (concatenated), :verified bool}."
-  [{:keys [name verifier retx timeout-ms parallel must-be-fresh?]
+  [{:keys [name verifier retx timeout-ms parallel]
     :or {retx 1 timeout-ms 4000}
     :as opts}]
-  (let [{:keys [data prefix segment final-block-id]} (discover! opts)
+  (let [{:keys [version prefix segment-0 final-block-id]} (discover! opts)
         total (inc final-block-id)
-        remaining (remove #(= % segment) (range total))
+        remaining (remove #(= % 0) (range total))
         window (max 1 (or parallel 4))
-        fetched (atom {segment data})
+        fetched (atom {0 segment-0})
         ;; round-robin partition of the remaining segment numbers, one
         ;; deterministic list per worker (no shared mutable queue)
         workers (doall
@@ -89,8 +101,7 @@
       (throw (ex-info "missing segments" {:expected total
                                           :got (count @fetched)})))
     {:prefix prefix
-     :version (when (> (count prefix) (count name))
-                (name/component-at prefix (dec (count prefix))))
+     :version version
      :final-block-id final-block-id
      :segments total
      :content (apply tlv/cat-bytes

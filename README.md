@@ -43,8 +43,10 @@ layer (TLV, names, packets, certificates) round-trips through the REPL: see
 - **Transports** (`icn-clj.face.udp`, `icn-clj.face.stream`): UDP, Unix
   stream, and TCP faces with NDNd-compatible framing (NDNLP, one LpPacket
   TLV per packet). Consumers and segmented fetches are transport-agnostic.
-- **Segmented objects** (`icn-clj.segmented`): CanBePrefix discovery,
-  FinalBlockId, parallel segment fetch, in-order reassembly.
+- **Segmented objects** (`icn-clj.segmented`): `/latest` version-pointer
+  discovery on exact names (immune to content-store shadowing by
+  certificates or stale versions), FinalBlockId from segment 0, parallel
+  segment fetch, in-order reassembly.
 - **Producers and consumers** (`icn-clj.producer`, `icn-clj.consumer`):
   serving loops (fixed or live-reloadable handlers), Interests with
   retransmission and verification.
@@ -83,9 +85,12 @@ UDP sockets to IPv6 and misses IPv4 datagrams).
 ## Segmented objects
 
 `icn-clj.segmented/segmented-fetch!` fetches an object published as multiple
-Data packets: a CanBePrefix discovery Interest resolves the version, the
-FinalBlockId in MetaInfo bounds the fetch, segments are retrieved on
-parallel connections and reassembled in order.
+Data packets: an exact Interest for `<name>/latest` resolves the version
+(the pointer Data's content is the version string), segment 0 yields the
+FinalBlockId, and the remaining segments are retrieved on parallel
+connections and reassembled in order. Exact-name discovery means the
+forwarder's content store can never answer with unrelated descendants
+(certificates under a `/KEY` component, stale versions).
 
 ```clojure
 (seg/segmented-fetch! {:socket sock :host "127.0.0.1" :port 16363

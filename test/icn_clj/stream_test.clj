@@ -140,10 +140,10 @@
                                    (re-matches #"[0-9]+" (name/component-at path 1)))
                           (Long/parseLong (name/component-at path 1)))]
           (cond
-            (<= n 1)
-            (pkt/build-data {:name (name/append seg-prefix version "0")
-                             :meta {:final-block-id final :freshness 60000}
-                             :content (segs 0)
+            (and (= n 1) (= "latest" (name/component-at path 0)))
+            (pkt/build-data {:name (name/append seg-prefix "latest")
+                             :meta {:freshness 60000}
+                             :content version
                              :signer signer})
             seg-index
             (pkt/build-data {:name (name/append seg-prefix version (str seg-index))
