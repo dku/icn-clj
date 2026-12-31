@@ -25,7 +25,13 @@
     (is (= [1 2 3 4] (seq (:nonce parsed))))
     (is (= 5000 (:lifetime parsed)))
     (is (= 32 (:hop-limit parsed)))
-    (is (= "{\"x\":1}" (tlv/utf8-str (:params parsed))))))
+    (is (= "{\"x\":1}" (tlv/utf8-str (:params parsed))))
+    (testing "ApplicationParameters use TLV 0x24 (36), per the v0.3 spec"
+      (let [interest-value (:value (tlv/read-tlv i 0))
+            app-param-tlvs (filter #(= (:type %) 36) (tlv/walk interest-value))
+            app-param-tlvs-32 (filter #(= (:type %) 32) (tlv/walk interest-value))]
+        (is (= 1 (count app-param-tlvs)))
+        (is (zero? (count app-param-tlvs-32)))))))
 
 (deftest data-build-parse-and-verify
   (let [kn ["spike" "clj" "KEY" "test"]
