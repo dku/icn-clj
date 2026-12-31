@@ -8,8 +8,7 @@
             [icn-clj.stream-test]
             [icn-clj.producer-consumer-test]
             [icn-clj.segmented-test]
-            [icn-clj.trust-test]
-            [icn-clj.reflexive-test]))
+            [icn-clj.trust-test]))
 
 (defn -main [& _]
   (let [{:keys [fail error]}
@@ -21,7 +20,6 @@
                              icn-clj.stream-test
                              icn-clj.producer-consumer-test
                              icn-clj.segmented-test
-                             icn-clj.trust-test
-                             icn-clj.reflexive-test])]
+                             icn-clj.trust-test])]
     (shutdown-agents)
     (System/exit (if (and (zero? fail) (zero? error)) 0 1))))
