@@ -33,6 +33,29 @@
         (is (= 1 (count app-param-tlvs)))
         (is (zero? (count app-param-tlvs-32)))))))
 
+(deftest signed-interest-round-trip
+  (let [kn ["spike" "clj" "KEY" "test"]
+        i (pkt/encode-interest
+           {:name (name/from-uri "/spike/clj/notify")
+            :params (tlv/utf8 "/spike/clj/v2")
+            :lifetime 2000
+            :signer (sec/interest-signer @test-key kn)})
+        parsed (pkt/parse-interest i)]
+    (is (some? parsed))
+    (is (= "/spike/clj/notify" (name/uri (:name parsed))))
+    (is (= "/spike/clj/v2" (tlv/utf8-str (:params parsed))))
+    (is (= 5 (:sig-type (:sig-info parsed))))
+    (is (= 64 (alength (:sig-value parsed))))
+    (is (sec/ed25519-verify (:pub-bytes @test-key)
+                            (:signed-portion parsed)
+                            (:sig-value parsed)))
+    (testing "the signed portion covers Name..SignatureInfo (0x2C), not the value (0x2E)"
+      (let [interest-value (:value (tlv/read-tlv i 0))
+            sig-info-tlvs (filter #(= (:type %) 44) (tlv/walk interest-value))
+            sig-value-tlvs (filter #(= (:type %) 46) (tlv/walk interest-value))]
+        (is (= 1 (count sig-info-tlvs)))
+        (is (= 1 (count sig-value-tlvs)))))))
+
 (deftest data-build-parse-and-verify
   (let [kn ["spike" "clj" "KEY" "test"]
         data (pkt/build-data
