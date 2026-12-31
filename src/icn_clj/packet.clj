@@ -26,7 +26,7 @@
 (def NONCE 10)
 (def INTEREST-LIFETIME 12)
 (def HOP-LIMIT 34)
-(def APP-PARAMS 32)
+(def APP-PARAMS 36)  ; ApplicationParameters, TLV 0x24 (NDN Packet Format v0.3)
 
 (def DEFAULT-LIFETIME 4000)
 
@@ -76,7 +76,7 @@
              10 (assoc acc :nonce value)
              12 (assoc acc :lifetime (tlv/nni->long value))
              34 (assoc acc :hop-limit (tlv/nni->long value))
-             32 (assoc acc :params value)
+             36 (assoc acc :params value)
              acc))
          {}
          (tlv/walk value))))
