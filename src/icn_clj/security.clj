@@ -113,3 +113,17 @@
           sig-value (tlv/tlv pkt/SIG-VALUE
                              (ed25519-sign priv (tlv/cat-bytes base-signed sig-info)))]
       {:sig-info sig-info :sig-value sig-value})))
+
+(defn interest-signer
+  "Like signer, but for signed Interests (packet/encode-interest's :signer):
+  SignatureInfo/SignatureValue use the Interest TLV types 0x2C/0x2E per the
+  NDN v0.3 spec. base-signed is Name..ApplicationParameters."
+  [{:keys [priv]} key-locator-name]
+  (fn [base-signed]
+    (let [sig-info (tlv/tlv pkt/INTEREST-SIG-INFO
+                            (tlv/cat-bytes
+                             (tlv/tlv pkt/SIG-TYPE (tlv/nni SIG-TYPE-ED25519))
+                             (tlv/tlv pkt/KEY-LOCATOR (name/encode key-locator-name))))
+          sig-value (tlv/tlv pkt/INTEREST-SIG-VALUE
+                             (ed25519-sign priv (tlv/cat-bytes base-signed sig-info)))]
+      {:sig-info sig-info :sig-value sig-value})))

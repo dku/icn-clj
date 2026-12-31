@@ -27,8 +27,12 @@
 (def INTEREST-LIFETIME 12)
 (def HOP-LIMIT 34)
 (def APP-PARAMS 36)  ; ApplicationParameters, TLV 0x24 (NDN Packet Format v0.3)
+(def INTEREST-SIG-INFO 44)   ; InterestSignatureInfo, TLV 0x2C (signed Interests)
+(def INTEREST-SIG-VALUE 46)  ; InterestSignatureValue, TLV 0x2E
 
 (def DEFAULT-LIFETIME 4000)
+
+(declare parse-sig-info)  ; defined in the Data section below
 
 ;; ---------------------------------------------------------------------------
 ;; Interest
@@ -47,39 +51,62 @@
     :nonce           4-byte array (default: random)
     :lifetime        milliseconds (default 4000)
     :hop-limit       integer (optional)
-    :params          ApplicationParameters bytes (optional)"
-  ^bytes [{:keys [name can-be-prefix? must-be-fresh? nonce lifetime hop-limit params]
+    :params          ApplicationParameters bytes (optional)
+    :signer          (fn [base-signed-bytes] {:sig-info bytes :sig-value bytes})
+                     signs the Interest per the v0.3 spec: the signed portion
+                     is Name..ApplicationParameters, and the signer's
+                     SignatureInfo/SignatureValue must be TLV 0x2C/0x2E (see
+                     security/interest-signer)."
+  ^bytes [{:keys [name can-be-prefix? must-be-fresh? nonce lifetime hop-limit
+                  params signer]
     :or {nonce (random-nonce) lifetime DEFAULT-LIFETIME}}]
-  (let [fields (concat
-                [(name/encode name)
-                 (when can-be-prefix? (tlv/tlv CAN-BE-PREFIX (byte-array 0)))
-                 (when must-be-fresh? (tlv/tlv MUST-BE-FRESH (byte-array 0)))
-                 (tlv/tlv NONCE nonce)
-                 (tlv/tlv INTEREST-LIFETIME (tlv/nni lifetime))
-                 (when hop-limit (tlv/tlv HOP-LIMIT (tlv/nni hop-limit)))
-                 (when params (tlv/tlv APP-PARAMS params))])]
-    (tlv/tlv INTEREST-TYPE (apply tlv/cat-bytes fields))))
+  (let [base (apply tlv/cat-bytes
+                    (concat
+                     [(name/encode name)
+                      (when can-be-prefix? (tlv/tlv CAN-BE-PREFIX (byte-array 0)))
+                      (when must-be-fresh? (tlv/tlv MUST-BE-FRESH (byte-array 0)))
+                      (tlv/tlv NONCE nonce)
+                      (tlv/tlv INTEREST-LIFETIME (tlv/nni lifetime))
+                      (when hop-limit (tlv/tlv HOP-LIMIT (tlv/nni hop-limit)))
+                      (when params (tlv/tlv APP-PARAMS params))]))
+        {:keys [sig-info sig-value]} (when signer (signer base))]
+    (tlv/tlv INTEREST-TYPE (tlv/cat-bytes base sig-info sig-value))))
 
 (defn parse-interest
-  "Parse an Interest packet. Returns a map or nil when the packet is not an
-  Interest."
+  "Parse an Interest packet. Returns a map (:name, :can-be-prefix?,
+  :must-be-fresh?, :nonce, :lifetime, :hop-limit, :params, and for signed
+  Interests :sig-info, :sig-value, :signed-portion) or nil when the packet
+  is not an Interest."
   [^bytes packet]
   (try
-    (let [{:keys [type value]} (tlv/read-tlv packet 0)]
+    (let [{:keys [type value next]} (tlv/read-tlv packet 0)]
       (when (= type INTEREST-TYPE)
-        (reduce
-         (fn [acc {:keys [type value]}]
-           (case type
-             7 (assoc acc :name (name/parse value))
-             33 (assoc acc :can-be-prefix? true)
-             18 (assoc acc :must-be-fresh? true)
-             10 (assoc acc :nonce value)
-             12 (assoc acc :lifetime (tlv/nni->long value))
-             34 (assoc acc :hop-limit (tlv/nni->long value))
-             36 (assoc acc :params value)
-             acc))
-         {}
-         (tlv/walk value))))
+        (let [header (- next (alength value))
+              fields (reduce
+                      (fn [acc {:keys [type value]}]
+                        (case type
+                          7 (assoc acc :name (name/parse value))
+                          33 (assoc acc :can-be-prefix? true)
+                          18 (assoc acc :must-be-fresh? true)
+                          10 (assoc acc :nonce value)
+                          12 (assoc acc :lifetime (tlv/nni->long value))
+                          34 (assoc acc :hop-limit (tlv/nni->long value))
+                          36 (assoc acc :params value)
+                          44 (assoc acc :sig-info (parse-sig-info value))
+                          46 (assoc acc :sig-value value)
+                          acc))
+                      {}
+                      (tlv/walk value))
+              sig-value-off (some (fn [[t off _]] (when (= t INTEREST-SIG-VALUE) off))
+                                  (loop [off header acc []]
+                                    (if (>= off (+ header (alength value)))
+                                      acc
+                                      (let [{ft :type nxt :next} (tlv/read-tlv packet off)]
+                                        (recur nxt (conj acc [ft off nxt]))))))]
+          (cond-> fields
+            sig-value-off (assoc :signed-portion
+                                 (java.util.Arrays/copyOfRange packet header
+                                                              sig-value-off))))))
     (catch Exception _
       nil)))
 
