@@ -26,32 +26,39 @@
                                           :key-name kn
                                           :version "v1"})
         cert-uri (name/uri (cert/self-cert-name kn "v1"))
+        ;; the certificate is fetched with a CanBePrefix Interest for
+        ;; <kn>/self; answer any name under that prefix with the cert
+        cert-prefix (vec (butlast (cert/self-cert-name kn "v1")))
         version (str "v" (System/currentTimeMillis))
         content (byte-array (map unchecked-byte (range object-size)))
         segs (mapv #(byte-array %) (partition-all seg-size (vec content)))
         final (dec (count segs))
         handler (fn [{:keys [name]}]
                   (when (name/prefix-of? seg-prefix name)
-                    (if (= (name/uri name) cert-uri)
-                      cert-data
-                      (let [path (vec (drop (count seg-prefix) name))
-                            n (count path)
-                            seg-index (when (and (= n 2)
-                                                 (re-matches #"[0-9]+" (name/component-at path 1)))
-                                        (Long/parseLong (name/component-at path 1)))]
-                        (cond
-                          ;; version pointer: /spike/seg/latest -> version string
-                          (and (= n 1) (= "latest" (name/component-at path 0)))
-                          (pkt/build-data {:name (name/append seg-prefix "latest")
-                                           :meta {:freshness 60000}
-                                           :content version
-                                           :signer signer})
-                          seg-index
-                          (pkt/build-data {:name (name/append seg-prefix version (str seg-index))
-                                           :meta {:final-block-id final :freshness 60000}
-                                           :content (segs seg-index)
-                                           :signer signer})
-                          :else nil)))))
+                    (let [resp (if (name/prefix-of? cert-prefix name)
+                                 cert-data
+                                 (let [path (vec (drop (count seg-prefix) name))
+                                       n (count path)
+                                       seg-index (when (and (= n 2)
+                                                            (re-matches #"[0-9]+" (name/component-at path 1)))
+                                                   (Long/parseLong (name/component-at path 1)))]
+                                   (cond
+                                     ;; version pointer: /spike/seg/latest -> version string
+                                     (and (= n 1) (= "latest" (name/component-at path 0)))
+                                     (pkt/build-data {:name (name/append seg-prefix "latest")
+                                                      :meta {:freshness 60000}
+                                                      :content version
+                                                      :signer signer})
+                                     seg-index
+                                     (pkt/build-data {:name (name/append seg-prefix version (str seg-index))
+                                                      :meta {:final-block-id final :freshness 60000}
+                                                      :content (segs seg-index)
+                                                      :signer signer})
+                                     :else nil)))]
+                      (println (str ">I " (name/uri name)
+                                    (when resp (str " -> " (count resp) "B"))))
+                      (flush)
+                      resp)))
         socket (udp/open port)]
     (println (str "Segmented producer on udp4://127.0.0.1:" port))
     (println (str "Object /spike/seg/" version ": " object-size " bytes in "

@@ -106,8 +106,10 @@
     (.toByteArray out)))
 
 (defn read-tlv
-  "Decode one TLV block at offset. Returns {:type :value :next}, where value
-  is a byte array and next is the offset after the block."
+  "Decode one TLV block at offset. Returns {:type :length :value :next}, where
+  length is the VarNumber-decoded TLV-LENGTH (used directly by fields like
+  FinalBlockId, whose value is NNI-encoded in the length), value is a byte
+  array and next is the offset after the block."
   [^bytes b offset]
   (let [[type o1] (read-varint b offset)
         [len o2] (read-varint b o1)
@@ -115,6 +117,7 @@
     (when (> end (alength b))
       (throw (IllegalArgumentException. "truncated TLV")))
     {:type type
+     :length len
      :value (java.util.Arrays/copyOfRange b o2 end)
      :next end}))
 

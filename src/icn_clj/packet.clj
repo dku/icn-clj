@@ -108,7 +108,31 @@
           {}
           (tlv/walk value)))
 
-(defn parse-sig-info
+(defn- parse-meta
+  "Parse a MetaInfo TLV value. FinalBlockId is NNI-encoded in its TLV-LENGTH
+  with an empty TLV-VALUE (Spec v0.3), so a generic TLV walk would misparse
+  the following fields; handle it explicitly."
+  [^bytes value]
+  (loop [off 0
+         m {}]
+    (if (>= off (alength value))
+      m
+      (let [[type o1] (tlv/read-varint value off)
+            [len o2] (tlv/read-varint value o1)
+            end (+ o2 len)
+            slice #(java.util.Arrays/copyOfRange value o2 end)]
+        (cond
+          ;; FinalBlockId's value is a NameComponent TLV wrapping the NNI
+          (= type FINAL-BLOCK)
+          (recur end (assoc m :final-block-id
+                            (let [{:keys [value]} (tlv/read-tlv (slice) 0)]
+                              (tlv/nni->long value))))
+          (= type CONTENT-TYPE) (recur end (assoc m :content-type (tlv/nni->long (slice))))
+          (= type FRESHNESS) (recur end (assoc m :freshness (tlv/nni->long (slice))))
+          (= type VALIDITY-PERIOD) (recur end (assoc m :validity (parse-validity (slice))))
+          :else (recur end m))))))
+
+(defn- parse-sig-info
   "Parse a SignatureInfo TLV value into {:sig-type long, :key-locator
   components (when present)}. KeyLocator.Name is the full Name TLV."
   [^bytes value]
@@ -129,7 +153,12 @@
                   (filter some?
                           [(when content-type (tlv/tlv CONTENT-TYPE (tlv/nni content-type)))
                            (when freshness (tlv/tlv FRESHNESS (tlv/nni freshness)))
-                           (when final-block-id (tlv/tlv FINAL-BLOCK (tlv/nni final-block-id)))
+                           ;; FinalBlockId: TLV-VALUE is a NameComponent
+                           ;; (TLV 8) carrying the NNI (Spec v0.3); NDNd v1.5.3
+                           ;; only accepts the non-spec raw-NNI value form
+                           (when final-block-id
+                             (tlv/tlv FINAL-BLOCK
+                                      (tlv/tlv 8 (tlv/nni final-block-id))))
                            (when validity (encode-validity validity))]))))
 
 (defn build-data
@@ -161,16 +190,7 @@
                     (fn [acc {:keys [type value]}]
                       (case type
                         7 (assoc acc :name (name/parse value))
-                        20 (assoc acc :meta (reduce
-                                             (fn [m {:keys [type value]}]
-                                               (case type
-                                                 24 (assoc m :content-type (tlv/nni->long value))
-                                                 25 (assoc m :freshness (tlv/nni->long value))
-                                                 26 (assoc m :final-block-id (tlv/nni->long value))
-                                                 253 (assoc m :validity (parse-validity value))
-                                                 m))
-                                             {}
-                                             (tlv/walk value)))
+                        20 (assoc acc :meta (parse-meta value))
                         21 (assoc acc :content value)
                         22 (assoc acc :sig-info (parse-sig-info value))
                         23 (assoc acc :sig-value value)
