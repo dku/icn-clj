@@ -51,10 +51,16 @@
          (mapv tlv/utf8))))
 
 (defn uri
-  "Print components as /a/b/c (UTF-8; lossy for binary components)."
+  "Print components as /a/b/c (UTF-8; lossy for binary components). Typed
+  components render as type-N=<hex>."
   [components]
   (str "/" (clojure.string/join "/"
-                                 (map #(if (bytes? %) (tlv/utf8-str %) (str %))
+                                 (map (fn [c]
+                                        (cond
+                                          (bytes? c) (tlv/utf8-str c)
+                                          (map? c) (str "type-" (:type c) "="
+                                                        (tlv/bytes->hex (:value c)))
+                                          :else (str c)))
                                       components))))
 
 (defn- comp->bytes ^bytes [c]

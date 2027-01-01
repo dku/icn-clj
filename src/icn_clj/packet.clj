@@ -85,7 +85,7 @@
               fields (reduce
                       (fn [acc {:keys [type value]}]
                         (case type
-                          7 (assoc acc :name (name/parse value))
+                          7 (assoc acc :name (name/parse-typed value))
                           33 (assoc acc :can-be-prefix? true)
                           18 (assoc acc :must-be-fresh? true)
                           10 (assoc acc :nonce value)
@@ -168,7 +168,7 @@
               27 (assoc m :sig-type (tlv/nni->long value))
               28 (assoc m :key-locator
                         (let [{:keys [value]} (tlv/read-tlv value 0)]
-                          (name/parse value)))
+                          (name/parse-typed value)))
               m))
           {}
           (tlv/walk value)))
@@ -216,7 +216,7 @@
             fields (reduce
                     (fn [acc {:keys [type value]}]
                       (case type
-                        7 (assoc acc :name (name/parse value))
+                        7 (assoc acc :name (name/parse-typed value))
                         20 (assoc acc :meta (parse-meta value))
                         21 (assoc acc :content value)
                         22 (assoc acc :sig-info (parse-sig-info value))
