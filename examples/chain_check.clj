@@ -26,7 +26,13 @@
                    :fetch {:socket socket :host "127.0.0.1" :port cert-port
                            :retx 1 :timeout-ms 500}
                    :last-error last-error})
-        interest (pkt/encode-interest {:name (name/from-uri "/site/app/data/1")})]
+        interest (pkt/encode-interest {:name (name/from-uri "/site/app/data/1")
+                                       ;; MustBeFresh: the forwarder's content
+                                       ;; store must not serve app Data from an
+                                       ;; earlier producer instance; its
+                                       ;; KeyLocator would point at a stale
+                                       ;; certificate chain.
+                                       :must-be-fresh? true})]
     (try
       (let [t0 (System/nanoTime)
             {:keys [parsed]} (consumer/fetch! {:socket socket

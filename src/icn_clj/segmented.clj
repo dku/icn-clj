@@ -30,7 +30,11 @@
   certificates, stale versions) cannot shadow the discovery."
   [{:keys [name retx timeout-ms verifier] :as opts}]
   (let [pointer-interest (pkt/encode-interest
-                          {:name (name/append name "latest")})
+                          {:name (name/append name "latest")
+                           ;; MustBeFresh: the content store must not hand out
+                           ;; a /latest pointer cached from an earlier producer
+                           ;; instance, which would point at a dead version.
+                           :must-be-fresh? true})
         {:keys [parsed]} (consumer/fetch! (assoc opts
                                                  :interest pointer-interest
                                                  :retx retx

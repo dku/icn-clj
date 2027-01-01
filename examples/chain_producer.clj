@@ -54,7 +54,11 @@
                 (name/uri leaf-cn) leaf-cert
                 "/site/app/data/1" app-data}
         handler (fn [{:keys [name]}]
-                  (get by-uri (name/uri name)))
+                  (let [resp (get by-uri (name/uri name))]
+                    (println (str ">I " (name/uri name)
+                                  (when resp (str " -> " (count resp) "B"))))
+                    (flush)
+                    resp))
         socket (udp/open port)]
     (println (str "Chain producer on udp4://127.0.0.1:" port))
     (println (str "Trust anchor (root KEY name): " (name/uri root-kn)))
@@ -63,4 +67,7 @@
     (println (str "  leaf " (name/uri leaf-cn)))
     (println "  app  /site/app/data/1")
     (flush)
+    ;; the anchor for chain-check; test harnesses read this file
+    (when-let [f (System/getenv "ICN_ANCHOR_FILE")]
+      (spit f (name/uri root-kn)))
     (producer/serve! socket handler)))
